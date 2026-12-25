@@ -3,6 +3,7 @@ const router = express.Router();
 const { query, transaction } = require("../db");
 const auth = require("../middleware/auth");
 const { sendOrderConfirmation } = require("../utils/mailer");
+const { reserveStock, releaseOrderStock } = require("../utils/inventory");
 
 async function ensureOrderCouponColumns() {
   await query(`IF COL_LENGTH('orders', 'coupon_code') IS NULL ALTER TABLE orders ADD coupon_code NVARCHAR(50) NULL;`);
@@ -115,7 +116,7 @@ router.post("/", async (req, res) => {
         }
 
         const [products] = await queryTx(
-          "SELECT id, name, price FROM products WHERE id = ?",
+          "SELECT id, name, price, stock, variants FROM products WITH (UPDLOCK, ROWLOCK) WHERE id = ?",
           [productId]
         );
         if (!products.length) {
@@ -132,6 +133,7 @@ router.post("/", async (req, res) => {
           size,
           color: color || null,
         };
+        await reserveStock(queryTx, product, line);
         subtotal += line.price * quantity;
         trustedItems.push(line);
       }
@@ -146,9 +148,9 @@ router.post("/", async (req, res) => {
       const total = subtotal + shippingFee - (validCoupon?.discount ?? 0);
 
       const [orderRows] = await queryTx(
-        `INSERT INTO orders (customer_name, customer_phone, customer_address, payment_method, total_amount, status, payment_status, user_id, coupon_code, coupon_id, discount_amount)
+        `INSERT INTO orders (customer_name, customer_phone, customer_address, payment_method, total_amount, status, payment_status, user_id, coupon_code, coupon_id, discount_amount, stock_reserved)
          OUTPUT INSERTED.id
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)` ,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)` ,
         [
           name,
           phone,
@@ -278,7 +280,42 @@ router.patch("/:id/status", auth, async (req, res) => {
     return res.status(400).json({ error: "Trạng thái không hợp lệ" });
 
   try {
-    await query("UPDATE orders SET status = ? WHERE id = ?", [status, req.params.id]);
+    const updated = await transaction(async (queryTx) => {
+      const [orders] = await queryTx(
+        "SELECT status, stock_reserved FROM orders WITH (UPDLOCK, ROWLOCK) WHERE id = ?",
+        [req.params.id]
+      );
+      if (!orders.length) return "missing";
+      if (orders[0].status === "cancelled" && status !== "cancelled") return "cancelled";
+      if (status === "cancelled" && orders[0].status !== "cancelled" && orders[0].stock_reserved) {
+        await releaseOrderStock(queryTx, req.params.id);
+        await queryTx("UPDATE orders SET status = ?, stock_reserved = 0 WHERE id = ?", [status, req.params.id]);
+      } else {
+        await queryTx("UPDATE orders SET status = ? WHERE id = ?", [status, req.params.id]);
+      }
+      return "updated";
+    });
+    if (updated === "missing") return res.status(404).json({ error: "Không tìm thấy đơn hàng" });
+    if (updated === "cancelled") return res.status(409).json({ error: "Không thể mở lại đơn hàng đã hủy" });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/orders/:id/payment-status — admin/manager
+router.patch("/:id/payment-status", auth, async (req, res) => {
+  if (!["admin", "manager"].includes(req.user?.role))
+    return res.status(403).json({ error: "Không có quyền" });
+  const { payment_status } = req.body;
+  if (!["unpaid", "pending", "paid", "failed", "refunded"].includes(payment_status))
+    return res.status(400).json({ error: "Trạng thái thanh toán không hợp lệ" });
+  try {
+    const [rows] = await query(
+      "UPDATE orders SET payment_status = ? OUTPUT INSERTED.id WHERE id = ?",
+      [payment_status, req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Không tìm thấy đơn hàng" });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

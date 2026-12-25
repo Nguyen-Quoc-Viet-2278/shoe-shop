@@ -56,6 +56,35 @@ BEGIN
 END
 GO
 
+-- PRODUCT CATEGORIES
+IF OBJECT_ID('dbo.categories', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.categories (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    name NVARCHAR(100) NOT NULL,
+    slug NVARCHAR(100) NOT NULL UNIQUE,
+    created_at DATETIME2 NOT NULL CONSTRAINT DF_categories_created_at DEFAULT (SYSUTCDATETIME())
+  );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.categories WHERE slug = 'giay-dep')
+  INSERT INTO dbo.categories (name, slug) VALUES (N'Giày dép', 'giay-dep');
+GO
+
+INSERT INTO dbo.categories (name, slug)
+SELECT DISTINCT LTRIM(RTRIM(p.category)), LTRIM(RTRIM(p.category))
+FROM dbo.products p
+WHERE NULLIF(LTRIM(RTRIM(p.category)), '') IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM dbo.categories c WHERE c.slug = LTRIM(RTRIM(p.category))
+  );
+GO
+
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='products' AND COLUMN_NAME='variants')
+  ALTER TABLE dbo.products ADD variants NVARCHAR(MAX) NULL;
+GO
+
 -- ORDERS
 IF OBJECT_ID('dbo.orders', 'U') IS NULL
 BEGIN
@@ -171,6 +200,9 @@ GO
 -- Add payment_status to orders
 IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='orders' AND COLUMN_NAME='payment_status')
   ALTER TABLE dbo.orders ADD payment_status NVARCHAR(20) NOT NULL CONSTRAINT DF_orders_payment_status DEFAULT ('unpaid');
+GO
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='orders' AND COLUMN_NAME='stock_reserved')
+  ALTER TABLE dbo.orders ADD stock_reserved BIT NOT NULL CONSTRAINT DF_orders_stock_reserved DEFAULT (0);
 GO
 
 -- Add stock to products

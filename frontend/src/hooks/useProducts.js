@@ -14,13 +14,13 @@ export function notifyProductsChanged() {
 
   try {
     window.localStorage.setItem("shop-products-updated", payload);
-  } catch (error) {
+  } catch {
     // ignore localStorage issues in private mode or restricted environments
   }
 
   try {
     window.dispatchEvent(new CustomEvent("shop-products-refresh", { detail: payload }));
-  } catch (error) {
+  } catch {
     // ignore custom event issues
   }
 
@@ -29,7 +29,7 @@ export function notifyProductsChanged() {
       const channel = new BroadcastChannel("shop-products-updated");
       channel.postMessage(payload);
       channel.close();
-    } catch (error) {
+    } catch {
       // ignore BroadcastChannel support issues
     }
   }

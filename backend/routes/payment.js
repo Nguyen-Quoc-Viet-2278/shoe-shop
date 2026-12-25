@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { query, transaction } = require("../db");
 const { createPaymentUrl, verifyReturnUrl } = require("../utils/vnpay");
+const { releaseOrderStock } = require("../utils/inventory");
 
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 
@@ -42,20 +43,6 @@ async function markOrderPaid(orderId) {
       [orderId]
     );
 
-    const [items] = await queryTx(
-      "SELECT product_id, quantity FROM order_items WHERE order_id = ?",
-      [orderId]
-    );
-
-    for (const item of items) {
-      if (item.product_id) {
-        await queryTx(
-          "UPDATE products SET stock = CASE WHEN stock >= ? THEN stock - ? ELSE 0 END WHERE id = ?",
-          [item.quantity, item.quantity, item.product_id]
-        );
-      }
-    }
-
     const [orders] = await queryTx("SELECT user_id FROM orders WHERE id = ?", [orderId]);
     const userId = orders[0]?.user_id;
     if (userId) {
@@ -68,10 +55,18 @@ async function markOrderPaid(orderId) {
 }
 
 async function markOrderFailed(orderId) {
-  await query(
-    "UPDATE orders SET status = 'cancelled', payment_status = 'failed' WHERE id = ? AND status = 'awaiting_payment'",
-    [orderId]
-  );
+  await transaction(async (queryTx) => {
+    const [orders] = await queryTx(
+      "SELECT stock_reserved FROM orders WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND status = 'awaiting_payment'",
+      [orderId]
+    );
+    if (!orders.length) return;
+    if (orders[0].stock_reserved) await releaseOrderStock(queryTx, orderId);
+    await queryTx(
+      "UPDATE orders SET status = 'cancelled', payment_status = 'failed', stock_reserved = 0 WHERE id = ?",
+      [orderId]
+    );
+  });
 }
 
 function extractOrderId(vnpTxnRef) {

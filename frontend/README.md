@@ -1,16 +1,27 @@
-# React + Vite
+# Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Ứng dụng cửa hàng viết bằng React, React Router và Vite. Mã giao diện chính nằm trong `src/`.
 
-Currently, two official plugins are available:
+## Cấu trúc source
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```text
+src/
+├── App.jsx          # Khai báo route
+├── main.jsx         # Khởi tạo ứng dụng và các context
+├── pages/           # Màn hình theo route
+├── components/      # Header, footer, banner, card và phần giao diện dùng chung
+├── context/         # Trạng thái đăng nhập, giỏ hàng và wishlist
+├── hooks/           # Hook dùng chung, bao gồm lấy sản phẩm
+├── data/            # Dữ liệu sản phẩm dự phòng
+└── lib/             # Cấu hình API và tiện ích
+```
 
-## React Compiler
+Khi thêm màn hình, đặt component trang trong `src/pages/` rồi khai báo URL trong `src/App.jsx`. Phần dùng lại giữa nhiều màn hình đặt trong `src/components/`.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Chạy và kiểm tra
 
-## Expanding the ESLint configuration
+- `npm run dev` — chạy máy chủ phát triển Vite.
+- `npm run build` — tạo bản production trong `dist/`.
+- `npm run lint` — kiểm tra ESLint.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+API mặc định dùng `http://localhost:5000/api`. Có thể cấu hình `VITE_API_URL` và `VITE_GOOGLE_CLIENT_ID` trong file `.env` của frontend.

@@ -32,7 +32,7 @@ export default function ProductCard({ product }) {
       <div className="p-5">
         <p className="mb-2 text-[10px] uppercase tracking-[0.2em] text-[#8b8178]">{product.brand}</p>
         <h3 className="mb-3 text-lg font-bold uppercase tracking-[0.04em] text-[#1b1714]">{product.name}</h3>
-        <div className="mb-4 flex items-center gap-2 text-yellow-500">⭐⭐⭐⭐⭐ <span className="text-[11px] text-[#7b7169]">(128)</span></div>
+        <div className="mb-4 flex items-center gap-2 text-yellow-500"> <span className="text-[11px] text-[#7b7169]">(128)</span></div>
 
         <div className="flex items-center justify-between gap-4">
           <div>

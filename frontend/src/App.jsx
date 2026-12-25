@@ -28,7 +28,7 @@ function App() {
       <Route path="/dang-ky" element={<DangKy />} />
       <Route path="/quen-mat-khau" element={<QuenMatKhau />} />
       <Route path="/ca-nhan" element={<TrangCaNhan />} />
-      <Route path="/admin" element={<AdminDashboard />} />
+      <Route path="/admin/*" element={<AdminDashboard />} />
       <Route path="/don-hang" element={<DonHangCuaToi />} />
       <Route path="/vnpay-return" element={<VNPayReturn />} />
     </Routes>

@@ -44,4 +44,42 @@ router.get("/revenue", auth, requireRole("admin", "manager"), async (req, res) =
   }
 });
 
+// GET /api/stats/revenue-by-brand
+router.get("/revenue-by-brand", auth, requireRole("admin", "manager"), async (_req, res) => {
+  try {
+    const [rows] = await query(
+      `SELECT COALESCE(NULLIF(LTRIM(RTRIM(p.brand)), ''), N'Chưa phân loại') AS brand,
+              SUM(COALESCE(oi.price, 0) * oi.quantity) AS revenue,
+              SUM(oi.quantity) AS total_sold
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       JOIN products p ON p.id = oi.product_id
+       WHERE o.status = 'done'
+       GROUP BY COALESCE(NULLIF(LTRIM(RTRIM(p.brand)), ''), N'Chưa phân loại')
+       ORDER BY revenue DESC`
+    );
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/stats/revenue-by-day
+router.get("/revenue-by-day", auth, requireRole("admin", "manager"), async (_req, res) => {
+  try {
+    const [rows] = await query(
+      `SELECT CONVERT(varchar(10), CONVERT(date, created_at), 23) AS date,
+              SUM(total_amount) AS revenue,
+              COUNT_BIG(*) AS total_orders
+       FROM orders
+       WHERE status = 'done' AND created_at >= DATEADD(day, -13, CONVERT(date, GETDATE()))
+       GROUP BY CONVERT(date, created_at)
+       ORDER BY CONVERT(date, created_at)`
+    );
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

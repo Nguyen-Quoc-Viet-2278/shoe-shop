@@ -2,6 +2,8 @@
 -- LIZSHOOS - Feature Pack 2: Reviews + Wishlist + Images
 -- Chạy file này trong SQL Server Management Studio
 -- ============================================================
+USE shoe_shop;
+GO
 
 -- Feature 6: Bảng đánh giá sản phẩm
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='reviews' AND xtype='U')

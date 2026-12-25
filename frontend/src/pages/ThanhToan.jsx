@@ -12,6 +12,13 @@ const BANK_INFO = {
   branch: "Chi nhánh TP.HCM",
 };
 
+function getCouponRequestError(error) {
+  if (error instanceof TypeError) {
+    return "Không thể kết nối máy chủ. Hãy kiểm tra backend và cấu hình VITE_API_URL.";
+  }
+  return error.message || "Không thể tải mã giảm giá";
+}
+
 function InputField({ label, name, value, onChange, placeholder, required }) {
   return (
     <div>
@@ -157,7 +164,7 @@ export default function ThanhToan() {
       setAvailableCoupons(data);
       setAvailableCouponsTotal(total);
     } catch (err) {
-      setCouponsError(err.message);
+      setCouponsError(getCouponRequestError(err));
     } finally {
       setCouponsLoading(false);
     }

@@ -56,7 +56,8 @@ cp frontend/.env.example frontend/.env
 - Root Directory: `backend`
 - Build Command: `npm install`
 - Start Command: `npm start`
-- Thêm các biến trong `backend/.env.example`, thay domain thật cho `FRONTEND_URL`, `ALLOWED_ORIGINS` và `PUBLIC_API_URL`.
+- Thêm các biến trong `backend/.env.example` vào Railway, thay domain thật cho `FRONTEND_URL`, `ALLOWED_ORIGINS` và `PUBLIC_API_URL`.
+- Đặt `VNPAY_RETURN_URL` thành URL public của backend Railway, theo dạng `https://<backend>.up.railway.app/api/payment/vnpay/vnpay-return`. Không dùng `localhost` cho môi trường deploy; giữ URL localhost chỉ trong file `.env` chạy local.
 - Chạy migration và seed trên SQL Server trước khi mở website.
 
 **Frontend trên Vercel:**
@@ -76,7 +77,7 @@ npm run db:migrate
 npm run db:seed
 ```
 
-Chạy migration trên cơ sở dữ liệu trước khi triển khai các API mới. Schema tạo các view thống kê cho trang quản trị và bảng lưu email nhận tin. Các file `.env` thực tế được Git ignore; chỉ commit file `.env.example`, không commit thông tin xác thực.
+Migration chạy lần lượt `schema.sql`, `add_features.sql` và `add_features2.sql`, bao gồm các bảng và view thống kê cần thiết. Chạy migration trên cơ sở dữ liệu trước khi triển khai các API mới. Các file `.env` thực tế được Git ignore; chỉ commit file `.env.example`, không commit thông tin xác thực.
 
 Để gửi email xác nhận đơn hàng, cấu hình `MAIL_USER` và `MAIL_PASS` bằng Gmail cùng App Password 16 ký tự (bật xác minh 2 bước và tạo App Password trong tài khoản Google). Khi chưa cấu hình hoặc Gmail từ chối gửi, đơn hàng vẫn được tạo; trang thanh toán sẽ báo rằng email chưa gửi được.
 

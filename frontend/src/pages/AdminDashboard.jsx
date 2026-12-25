@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import { useAuth } from "../context/useAuth";
 import { API_URL } from "../lib/config";
 import { notifyProductsChanged } from "../hooks/useProducts";
@@ -52,19 +52,42 @@ const NAV_ICONS = {
       <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
     </svg>
   ),
+  categories: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-4 h-4">
+      <path d="M4 5h16M4 12h16M4 19h16" /><circle cx="8" cy="5" r="2" fill="currentColor" />
+    </svg>
+  ),
+  payments: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-4 h-4">
+      <rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20M6 15h4" />
+    </svg>
+  ),
 };
 
 const NAV_ITEMS = [
   { key: "dashboard", label: "Tổng quan"   },
   { key: "products",  label: "Sản phẩm"    },
+  { key: "categories", label: "Danh mục"   },
   { key: "orders",    label: "Đơn hàng"    },
-  { key: "users",     label: "Người dùng"  },
+  { key: "payments",  label: "Thanh toán"  },
+  { key: "manage-users", label: "Người dùng" },
   { key: "coupons",   label: "Mã giảm giá" },
   { key: "reviews",   label: "Đánh giá"    },
 ];
 
-const EMPTY_PRODUCT = { name: "", brand: "", sku: "", category: "giay-dep", price: "", image: "", sizes: "38,39,40,41,42,43", info: "", details: "", colors: [] };
+const EMPTY_PRODUCT = { name: "", brand: "", sku: "", category: "giay-dep", price: "", image: "", sizes: "38,39,40,41,42,43", info: "", details: "", colors: [], variants: [] };
 const EMPTY_COUPON  = { code: "", discount_type: "percent", discount_value: "", min_order: "", max_uses: "", expires_at: "" };
+
+function buildProductVariants(form) {
+  const sizes = [...new Set(form.sizes.split(",").map((size) => Number(size.trim())).filter(Number.isInteger).filter((size) => size > 0))];
+  const colors = [...new Set(form.colors.filter((color) => color.name.trim()).map((color) => color.name.trim()))];
+  const combinations = sizes.flatMap((size) => (colors.length ? colors : [""]).map((color) => ({ size, color })));
+  return combinations.map(({ size, color }) => ({
+    size,
+    color,
+    stock: Number(form.variants.find((variant) => Number(variant.size) === size && (variant.color || "") === color)?.stock) || 0,
+  }));
+}
 
 /* ── Stars display ── */
 function Stars({ value }) {
@@ -90,7 +113,11 @@ function StatCard({ label, value, sub }) {
 export default function AdminDashboard() {
   const { user, token, logout } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState("dashboard");
+  const location = useLocation();
+  const requestedTab = location.pathname.split("/")[2] || "dashboard";
+  const tab = requestedTab === "users" ? "manage-users"
+    : requestedTab === "vouchers" ? "coupons"
+      : requestedTab;
 
   // data
   const [summary, setSummary]       = useState(null);
@@ -98,7 +125,11 @@ export default function AdminDashboard() {
   const [dashboardError, setDashboardError] = useState(null);
   const [topProducts, setTopProducts] = useState([]);
   const [revenue, setRevenue]        = useState([]);
+  const [brandRevenue, setBrandRevenue] = useState([]);
+  const [dailyRevenue, setDailyRevenue] = useState([]);
   const [products, setProducts]      = useState([]);
+  const [categories, setCategories]  = useState([]);
+  const [categoryLoadError, setCategoryLoadError] = useState(null);
   const [orders, setOrders]          = useState([]);
   const [users, setUsers]            = useState([]);
   const [coupons, setCoupons]        = useState([]);
@@ -122,6 +153,10 @@ export default function AdminDashboard() {
   const [updatingOrder, setUpdatingOrder] = useState(null);
   const [expandedOrderId, setExpandedOrderId] = useState(null);
   const [productSearch, setProductSearch] = useState("");
+  const [categoryForm, setCategoryForm] = useState(null);
+  const [categoryError, setCategoryError] = useState(null);
+  const [categorySaving, setCategorySaving] = useState(false);
+  const [updatingPayment, setUpdatingPayment] = useState(null);
 
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
@@ -132,6 +167,7 @@ export default function AdminDashboard() {
     }
     fetchDashboard();
     fetchProducts();
+    fetchCategories().catch((err) => setCategoryLoadError(err.message));
     fetchOrders();
     fetchUsers();
     fetchCoupons();
@@ -144,14 +180,18 @@ export default function AdminDashboard() {
     setDashboardLoading(true);
     setDashboardError(null);
     try {
-      const [s, t, r] = await Promise.all([
+      const [s, t, r, brands, days] = await Promise.all([
         fetch(`${API}/stats/summary`,      { headers }).then(r => r.json()),
         fetch(`${API}/stats/top-products`, { headers }).then(r => r.json()),
         fetch(`${API}/stats/revenue`,      { headers }).then(r => r.json()),
+        fetch(`${API}/stats/revenue-by-brand`, { headers }).then(r => r.json()),
+        fetch(`${API}/stats/revenue-by-day`, { headers }).then(r => r.json()),
       ]);
       setSummary(s && !s.error ? s : null);
       setTopProducts(Array.isArray(t) ? t : []);
       setRevenue(Array.isArray(r) ? r : []);
+      setBrandRevenue(Array.isArray(brands) ? brands : []);
+      setDailyRevenue(Array.isArray(days) ? days : []);
     } catch (err) {
       setSummary(null);
       setDashboardError(err.message || "Không thể tải dữ liệu tổng quan");
@@ -165,6 +205,19 @@ export default function AdminDashboard() {
     const d = await res.json();
     setProducts(Array.isArray(d) ? d : []);
   }
+
+  async function fetchCategories() {
+    const res = await fetch(`${API}/categories`, { headers });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Không thể tải danh mục");
+    setCategories(Array.isArray(data) ? data : []);
+    setCategoryLoadError(null);
+  }
+
+  useEffect(() => {
+    if (location.pathname === "/admin")
+      navigate("/admin/dashboard", { replace: true });
+  }, [location.pathname, navigate]);
 
   async function fetchOrders() {
     const res = await fetch(`${API}/orders`, { headers });
@@ -193,10 +246,16 @@ export default function AdminDashboard() {
   /* ── Orders ── */
   async function updateOrderStatus(id, status) {
     setUpdatingOrder(id);
-    await fetch(`${API}/orders/${id}/status`, { method: "PATCH", headers, body: JSON.stringify({ status }) });
-    fetchOrders();
-    fetchDashboard();
-    setUpdatingOrder(null);
+    try {
+      const res = await fetch(`${API}/orders/${id}/status`, { method: "PATCH", headers, body: JSON.stringify({ status }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể cập nhật đơn hàng");
+      await Promise.all([fetchOrders(), fetchDashboard()]);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setUpdatingOrder(null);
+    }
   }
 
   /* ── Products ── */
@@ -216,7 +275,17 @@ export default function AdminDashboard() {
       info: Array.isArray(p.info) ? p.info.join("\n") : "",
       details: Array.isArray(p.details) ? p.details.join("\n") : "",
       colors: Array.isArray(p.colors) ? p.colors.map(c => ({ name: c.name, hex: c.hex || "#000000", image: c.image ?? "" })) : [],
+      variants: Array.isArray(p.variants) ? p.variants : [],
     });
+    if (!p.variants?.length) {
+      const size = Array.isArray(p.sizes) ? p.sizes[0] : null;
+      if (size != null) {
+        setProductForm((form) => ({
+          ...form,
+          variants: [{ size: Number(size), color: p.colors?.[0]?.name || "", stock: Number(p.stock) || 0 }],
+        }));
+      }
+    }
     setProductError(null);
     setShowProductForm(true);
   }
@@ -238,6 +307,7 @@ export default function AdminDashboard() {
       colors: productForm.colors
         .filter(c => c.name.trim())
         .map(c => ({ name: c.name.trim(), hex: c.hex || "#000000", image: c.image.trim() || null })),
+      variants: buildProductVariants(productForm),
     };
     try {
       const url = editingProduct ? `${API}/products/${editingProduct}` : `${API}/products`;
@@ -339,14 +409,79 @@ export default function AdminDashboard() {
 
   /* ── Users ── */
   async function updateUserRole(id, role) {
-    await fetch(`${API}/auth/users/${id}/role`, { method: "PATCH", headers, body: JSON.stringify({ role }) });
-    fetchUsers();
+    try {
+      const res = await fetch(`${API}/auth/users/${id}/role`, { method: "PATCH", headers, body: JSON.stringify({ role }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể cập nhật quyền");
+      await fetchUsers();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function updatePaymentStatus(id, payment_status) {
+    setUpdatingPayment(id);
+    try {
+      const res = await fetch(`${API}/orders/${id}/payment-status`, {
+        method: "PATCH", headers, body: JSON.stringify({ payment_status }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể cập nhật thanh toán");
+      await fetchOrders();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setUpdatingPayment(null);
+    }
+  }
+
+  async function saveCategory(e) {
+    e.preventDefault();
+    setCategorySaving(true);
+    setCategoryError(null);
+    try {
+      const editing = categoryForm.id != null;
+      const res = await fetch(
+        editing ? `${API}/categories/${categoryForm.id}` : `${API}/categories`,
+        {
+          method: editing ? "PUT" : "POST",
+          headers,
+          body: JSON.stringify(categoryForm),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể lưu danh mục");
+      setCategoryForm(null);
+      await Promise.all([fetchCategories(), fetchProducts()]);
+    } catch (err) {
+      setCategoryError(err.message);
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+
+  async function deleteCategory(category) {
+    if (!confirm(`Xóa danh mục "${category.name}"?`)) return;
+    try {
+      const res = await fetch(`${API}/categories/${category.id}`, { method: "DELETE", headers });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể xóa danh mục");
+      await fetchCategories();
+    } catch (err) {
+      alert(err.message);
+    }
   }
 
   const filteredProducts = products.filter(p =>
     p.name?.toLowerCase().includes(productSearch.toLowerCase()) ||
     p.brand?.toLowerCase().includes(productSearch.toLowerCase())
   );
+  const formSizes = [...new Set(productForm.sizes.split(",").map((size) => Number(size.trim())).filter((size) => Number.isInteger(size) && size > 0))];
+  const formColors = [...new Set(productForm.colors.filter((color) => color.name.trim()).map((color) => color.name.trim()))];
+  const variantRows = formSizes.flatMap((size) => (formColors.length ? formColors : [""]).map((color) => {
+    const variant = productForm.variants.find((row) => Number(row.size) === size && (row.color || "") === color);
+    return { size, color, stock: Number(variant?.stock) || 0 };
+  }));
 
   if (!user) return null;
 
@@ -374,7 +509,7 @@ export default function AdminDashboard() {
           {NAV_ITEMS.map(({ key, label }) => (
             <button
               key={key}
-              onClick={() => setTab(key)}
+              onClick={() => navigate(`/admin/${key === "coupons" ? "vouchers" : key}`)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition text-left ${
                 tab === key
                   ? "bg-blue-500 text-white"
@@ -498,6 +633,43 @@ export default function AdminDashboard() {
                       </div>
                     </div>
                   </div>
+                  <div className="grid lg:grid-cols-2 gap-6">
+                    <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
+                      <h2 className="font-black text-base mb-4">Doanh thu theo thương hiệu</h2>
+                      <div className="space-y-4">
+                        {brandRevenue.length === 0 && <p className="text-sm text-gray-400">Chưa có dữ liệu</p>}
+                        {brandRevenue.map((brand) => {
+                          const peak = Math.max(...brandRevenue.map((entry) => Number(entry.revenue) || 0), 1);
+                          return (
+                            <div key={brand.brand}>
+                              <div className="flex justify-between gap-3 text-sm mb-1">
+                                <span className="font-semibold">{brand.brand}</span>
+                                <span className="font-bold">{fmt(brand.revenue)}</span>
+                              </div>
+                              <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
+                                <div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.max(3, Number(brand.revenue) / peak * 100)}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
+                      <h2 className="font-black text-base mb-4">Doanh thu theo ngày (14 ngày gần nhất)</h2>
+                      <div className="space-y-2 max-h-80 overflow-y-auto">
+                        {dailyRevenue.length === 0 && <p className="text-sm text-gray-400">Chưa có dữ liệu</p>}
+                        {dailyRevenue.map((day) => (
+                          <div key={day.date} className="flex items-center justify-between border-b border-gray-50 py-2">
+                            <span className="text-sm text-gray-600">{new Date(`${day.date}T00:00:00`).toLocaleDateString("vi-VN")}</span>
+                            <div className="text-right">
+                              <p className="text-sm font-bold">{fmt(day.revenue)}</p>
+                              <p className="text-xs text-gray-400">{day.total_orders} đơn</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </>
               ) : null}
             </div>
@@ -527,7 +699,7 @@ export default function AdminDashboard() {
                 <table className="w-full text-sm">
                   <thead className="border-b border-gray-100">
                     <tr>
-                      {["HÌNH ẢNH", "TÊN SẢN PHẨM", "GIÁ", "SIZES", "THAO TÁC"].map(h => (
+                      {["HÌNH ẢNH", "TÊN SẢN PHẨM", "GIÁ", "SIZES", "TỒN KHO", "THAO TÁC"].map(h => (
                         <th key={h} className="px-5 py-3 text-left text-[10px] font-bold text-gray-400 tracking-widest">{h}</th>
                       ))}
                     </tr>
@@ -551,6 +723,7 @@ export default function AdminDashboard() {
                           {Array.isArray(p.sizes) ? p.sizes.slice(0,4).join(", ") : ""}
                           {Array.isArray(p.sizes) && p.sizes.length > 4 ? "..." : ""}
                         </td>
+                        <td className="px-5 py-3 text-xs font-semibold">{Number(p.stock) || 0}</td>
                         <td className="px-5 py-3">
                           <div className="flex items-center gap-2">
                             <button onClick={() => openEditProduct(p)}
@@ -572,6 +745,62 @@ export default function AdminDashboard() {
                 {filteredProducts.length === 0 && (
                   <p className="text-center text-gray-400 text-sm py-10">Không tìm thấy sản phẩm nào</p>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* ══════════ DANH MỤC ══════════ */}
+          {tab === "categories" && (
+            <div className="space-y-5">
+              <div className="flex justify-end">
+                <button
+                  onClick={() => { setCategoryForm({ name: "", slug: "" }); setCategoryError(null); }}
+                  className="bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-bold hover:bg-blue-600"
+                >
+                  + Thêm danh mục
+                </button>
+              </div>
+              {categoryForm && (
+                <form onSubmit={saveCategory} className="bg-white rounded-2xl border border-gray-100 p-5 grid gap-3 md:grid-cols-[1fr_1fr_auto_auto] items-end">
+                  <label className="text-xs font-semibold text-gray-500">
+                    Tên danh mục
+                    <input required maxLength={100} value={categoryForm.name}
+                      onChange={(e) => setCategoryForm((form) => ({ ...form, name: e.target.value }))}
+                      className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+                  </label>
+                  <label className="text-xs font-semibold text-gray-500">
+                    Mã danh mục
+                    <input maxLength={100} value={categoryForm.slug}
+                      onChange={(e) => setCategoryForm((form) => ({ ...form, slug: e.target.value }))}
+                      placeholder="Tự tạo từ tên nếu để trống"
+                      className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+                  </label>
+                  <button disabled={categorySaving} className="bg-black text-white rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50">
+                    {categorySaving ? "Đang lưu..." : "Lưu"}
+                  </button>
+                  <button type="button" onClick={() => setCategoryForm(null)} className="border rounded-xl px-4 py-2.5 text-sm">Hủy</button>
+                  {categoryError && <p className="text-sm text-red-600 md:col-span-4">{categoryError}</p>}
+                </form>
+              )}
+              {categoryLoadError && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">{categoryLoadError}</p>}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b text-left text-[10px] text-gray-400 tracking-widest">
+                    <th className="px-5 py-3">TÊN DANH MỤC</th><th className="px-5 py-3">MÃ</th><th className="px-5 py-3">THAO TÁC</th>
+                  </tr></thead>
+                  <tbody>{categories.map((category) => (
+                    <tr key={category.id} className="border-b border-gray-50">
+                      <td className="px-5 py-4 font-semibold">{category.name}</td>
+                      <td className="px-5 py-4 text-gray-500">{category.slug}</td>
+                      <td className="px-5 py-4 flex gap-2">
+                        <button onClick={() => { setCategoryForm({ id: category.id, name: category.name, slug: category.slug }); setCategoryError(null); }}
+                          className="rounded-lg border px-3 py-1.5 text-xs font-semibold">Sửa</button>
+                        <button onClick={() => deleteCategory(category)} className="rounded-lg border border-red-100 px-3 py-1.5 text-xs font-semibold text-red-500">Xóa</button>
+                      </td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                {!categories.length && <p className="py-8 text-center text-sm text-gray-400">Chưa có danh mục</p>}
               </div>
             </div>
           )}
@@ -661,7 +890,7 @@ export default function AdminDashboard() {
           )}
 
           {/* ══════════ NGƯỜI DÙNG ══════════ */}
-          {tab === "users" && (
+          {tab === "manage-users" && (
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-gray-100">
                 <p className="text-sm text-gray-400">{users.length} người dùng</p>
@@ -714,6 +943,45 @@ export default function AdminDashboard() {
                     </tr>
                   ))}
                 </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* ══════════ THANH TOÁN ══════════ */}
+          {tab === "payments" && (
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
+              <div className="px-6 py-4 border-b border-gray-100">
+                <p className="text-sm text-gray-400">{orders.length} giao dịch theo đơn hàng</p>
+              </div>
+              <table className="w-full text-sm">
+                <thead className="border-b border-gray-100"><tr>
+                  {["MÃ ĐƠN", "KHÁCH HÀNG", "PHƯƠNG THỨC", "SỐ TIỀN", "TRẠNG THÁI THANH TOÁN", "CẬP NHẬT"].map((heading) => (
+                    <th key={heading} className="px-5 py-3 text-left text-[10px] font-bold text-gray-400 tracking-widest">{heading}</th>
+                  ))}
+                </tr></thead>
+                <tbody>{orders.map((order) => (
+                  <tr key={order.id} className="border-b border-gray-50">
+                    <td className="px-5 py-4 font-bold text-gray-500">#{order.id}</td>
+                    <td className="px-5 py-4">
+                      <p className="font-semibold">{order.customer_name}</p>
+                      <p className="text-xs text-gray-400">{order.customer_phone}</p>
+                    </td>
+                    <td className="px-5 py-4 uppercase text-xs">{order.payment_method}</td>
+                    <td className="px-5 py-4 font-bold">{fmt(order.total_amount)}</td>
+                    <td className="px-5 py-4">{order.payment_status || "unpaid"}</td>
+                    <td className="px-5 py-4">
+                      <select value={order.payment_status || "unpaid"} disabled={updatingPayment === order.id}
+                        onChange={(e) => updatePaymentStatus(order.id, e.target.value)}
+                        className="text-xs border border-gray-200 rounded-xl px-3 py-2 disabled:opacity-50">
+                        <option value="unpaid">Chưa thanh toán</option>
+                        <option value="pending">Đang xử lý</option>
+                        <option value="paid">Đã thanh toán</option>
+                        <option value="failed">Thất bại</option>
+                        <option value="refunded">Đã hoàn tiền</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}</tbody>
               </table>
             </div>
           )}
@@ -843,6 +1111,17 @@ export default function AdminDashboard() {
                 </div>
               ))}
               <div>
+                <label className="text-[10px] font-bold tracking-widest uppercase text-gray-400 mb-1.5 block">Danh mục</label>
+                <select value={productForm.category}
+                  onChange={(e) => setProductForm((form) => ({ ...form, category: e.target.value }))}
+                  className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm bg-white">
+                  {categories.map((category) => <option key={category.id} value={category.slug}>{category.name}</option>)}
+                  {!categories.some((category) => category.slug === productForm.category) && productForm.category && (
+                    <option value={productForm.category}>{productForm.category}</option>
+                  )}
+                </select>
+              </div>
+              <div>
                 <label className="text-[10px] font-bold tracking-widest uppercase text-gray-400 mb-1.5 block">Ảnh sản phẩm</label>
                 <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageUpload} disabled={imageUploading}
                   className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm file:mr-3 file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:rounded-lg" />
@@ -882,6 +1161,33 @@ export default function AdminDashboard() {
                     onClick={() => setProductForm(f => ({ ...f, colors: [...f.colors, { name: "", hex: "#000000", image: "" }] }))}
                     className="text-xs font-bold text-blue-500 hover:text-blue-700 transition">+ Thêm màu</button>
                 </div>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold tracking-widest uppercase text-gray-400 mb-2 block">
+                  Tồn kho theo size và màu
+                </label>
+                {variantRows.length ? (
+                  <div className="space-y-2">
+                    {variantRows.map((variant) => (
+                      <label key={`${variant.size}-${variant.color}`} className="grid grid-cols-[1fr_1fr_100px] gap-3 items-center text-sm">
+                        <span>Size {variant.size}</span>
+                        <span>{variant.color || "Mặc định"}</span>
+                        <input type="number" min="0" step="1" value={variant.stock}
+                          onChange={(e) => {
+                            const stock = e.target.value === "" ? 0 : Number(e.target.value);
+                            setProductForm((form) => ({
+                              ...form,
+                              variants: [
+                                ...form.variants.filter((row) => !(Number(row.size) === variant.size && (row.color || "") === variant.color)),
+                                { size: variant.size, color: variant.color, stock },
+                              ],
+                            }));
+                          }}
+                          className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm" />
+                      </label>
+                    ))}
+                  </div>
+                ) : <p className="text-xs text-gray-400">Nhập size và thêm màu để khai báo tồn kho.</p>}
               </div>
               {["info", "details"].map(key => (
                 <div key={key}>
