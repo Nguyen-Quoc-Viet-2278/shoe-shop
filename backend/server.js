@@ -19,6 +19,7 @@ app.use("/api/cart", require("./routes/cart"));
 app.use("/api/addresses", require("./routes/addresses"));
 app.use("/api/newsletter", require("./routes/newsletter"));
 app.use("/api/coupons", require("./routes/coupons"));
+app.use("/api/categories", require("./routes/categories"));
 app.use("/api/products", require("./routes/products"));
 app.use("/api/orders", require("./routes/orders"));
 app.use("/api/stats", require("./routes/stats"));
@@ -27,7 +28,12 @@ app.use("/api/payment", require("./routes/payment"));
 app.use("/api/reviews", require("./routes/reviews"));
 app.use("/api/wishlist", require("./routes/wishlist"));
 
-app.get("/", (req, res) => res.send("Shoe Shop API đang chạy ✓"));
+const distPath = path.join(__dirname, "../frontend/dist");
+app.use(express.static(distPath));
+app.get("*", (req, res, next) => {
+  if (req.path.startsWith("/api") || req.path.startsWith("/uploads")) return next();
+  res.sendFile(path.join(distPath, "index.html"));
+});
 
 app.listen(PORT, () => {
   console.log(`Server chạy tại http://localhost:${PORT}`);
